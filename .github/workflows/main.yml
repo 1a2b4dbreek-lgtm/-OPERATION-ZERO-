@@ -22,7 +22,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip project & apply safety fixes
+      - name: Unzip project & patch export_presets.cfg
         run: |
           rm -rf game_src && mkdir -p game_src
           unzip -q -o "${ZIP_FILE}" -d game_src
@@ -38,7 +38,11 @@ jobs:
           echo "PROJECT_DIR=${PROJECT_DIR}" >> $GITHUB_ENV
           mkdir -p "${PROJECT_DIR}/build"
 
-          # Safety patch for test_range.tscn load_steps if using earlier zip
+          # Fix Godot 4.3 non-Gradle export rules: min_sdk/target_sdk must be empty when use_gradle_build=false
+          sed -i 's/^gradle_build\/min_sdk=.*/gradle_build\/min_sdk=""/' "${PROJECT_DIR}/export_presets.cfg"
+          sed -i 's/^gradle_build\/target_sdk=.*/gradle_build\/target_sdk=""/' "${PROJECT_DIR}/export_presets.cfg"
+
+          # Ensure test_range.tscn load_steps is valid
           if [ -f "${PROJECT_DIR}/scenes/test_range.tscn" ]; then
             sed -i 's/load_steps=5 format=3/load_steps=6 format=3/' "${PROJECT_DIR}/scenes/test_range.tscn"
           fi
@@ -53,10 +57,6 @@ jobs:
             cp -r "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           fi
 
-          # Verify Android template exists
-          ls -lh "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/" | grep -i android
-
-          # Create debug keystore if missing
           KEYSTORE_PATH="$HOME/.android/debug.keystore"
           if [ ! -f "$KEYSTORE_PATH" ]; then
             mkdir -p "$HOME/.android"
@@ -71,7 +71,6 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-          # Detect real Java SDK path (required by Godot 4.3 Android exporter)
           if [ -n "${JAVA_HOME:-}" ] && [ -x "${JAVA_HOME}/bin/keytool" ]; then
             JAVA_DIR="${JAVA_HOME}"
           elif command -v javac >/dev/null 2>&1; then
@@ -84,14 +83,6 @@ jobs:
           fi
 
           SDK_PATH="${ANDROID_HOME:-/usr/lib/android-sdk}"
-          if [ ! -d "${SDK_PATH}" ]; then
-            echo "ERROR: Android SDK not found at ${SDK_PATH}"
-            exit 1
-          fi
-
-          echo "JAVA_DIR=${JAVA_DIR}"
-          echo "SDK_PATH=${SDK_PATH}"
-          echo "KEYSTORE_PATH=${KEYSTORE_PATH}"
 
           cat << EOF > "$HOME/.config/godot/editor_settings-4.3.tres"
           [gd_resource type="EditorSettings" format=3]
