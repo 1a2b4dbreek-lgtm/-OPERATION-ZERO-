@@ -22,17 +22,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip project
+      - name: Unzip project & detect root
         run: |
           rm -rf game_src && mkdir -p game_src
           unzip -q -o "${ZIP_FILE}" -d game_src
-          ls -la game_src
+          chmod -R u+rwX game_src
+          PROJECT_FILE=$(find game_src -maxdepth 3 -name "project.godot" | head -n 1)
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: project.godot not found inside ${ZIP_FILE}"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "Found project at: ${PROJECT_DIR}"
+          echo "PROJECT_DIR=${PROJECT_DIR}" >> $GITHUB_ENV
+          mkdir -p "${PROJECT_DIR}/build"
+          ls -la "${PROJECT_DIR}"
 
       - name: Setup Godot templates & Android debug keystore
         run: |
           mkdir -p ~/.local/share/godot/export_templates
           mkdir -p ~/.config/godot
-          mkdir -p game_src/build
 
           if [ -d "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" ] && [ ! -d "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable" ]; then
             cp -r "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
@@ -66,8 +75,8 @@ jobs:
           EOF
 
       - name: Import assets & Export Android APK
-        working-directory: game_src
         run: |
+          cd "${PROJECT_DIR}"
           godot --headless --editor --quit || true
           godot --headless --import --quit || true
           godot --headless --verbose --export-debug "${EXPORT_PRESET}" "build/${OUTPUT_APK}"
@@ -77,6 +86,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: operation-zero-phase1-apk
-          path: game_src/build/${{ env.OUTPUT_APK }}
+          path: ${{ env.PROJECT_DIR }}/build/${{ env.OUTPUT_APK }}
           retention-days: 30
-          
