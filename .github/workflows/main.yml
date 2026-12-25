@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
 
 env:
-  ZIP_FILE: "operation_zero_phase1.zip"
+  ZIP_FILE: "operation_zero_phase1_1.zip"
   GODOT_VERSION: "4.3"
   EXPORT_PRESET: "Android"
-  OUTPUT_APK: "operation_zero_phase1.apk"
+  OUTPUT_APK: "operation_zero_phase1_1.apk"
 
 jobs:
   build-android:
@@ -22,7 +22,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip project & patch export_presets.cfg
+      - name: Unzip project & detect root
         run: |
           rm -rf game_src && mkdir -p game_src
           unzip -q -o "${ZIP_FILE}" -d game_src
@@ -37,15 +37,6 @@ jobs:
           echo "Found project at: ${PROJECT_DIR}"
           echo "PROJECT_DIR=${PROJECT_DIR}" >> $GITHUB_ENV
           mkdir -p "${PROJECT_DIR}/build"
-
-          # Fix Godot 4.3 non-Gradle export rules: min_sdk/target_sdk must be empty when use_gradle_build=false
-          sed -i 's/^gradle_build\/min_sdk=.*/gradle_build\/min_sdk=""/' "${PROJECT_DIR}/export_presets.cfg"
-          sed -i 's/^gradle_build\/target_sdk=.*/gradle_build\/target_sdk=""/' "${PROJECT_DIR}/export_presets.cfg"
-
-          # Ensure test_range.tscn load_steps is valid
-          if [ -f "${PROJECT_DIR}/scenes/test_range.tscn" ]; then
-            sed -i 's/load_steps=5 format=3/load_steps=6 format=3/' "${PROJECT_DIR}/scenes/test_range.tscn"
-          fi
 
       - name: Setup Godot templates, Java SDK, Android SDK & keystore
         run: |
@@ -105,6 +96,6 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: operation-zero-phase1-apk
+          name: operation-zero-phase1-1-apk
           path: ${{ env.PROJECT_DIR }}/build/${{ env.OUTPUT_APK }}
           retention-days: 30
