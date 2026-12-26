@@ -13,14 +13,15 @@ jobs:
       image: barichello/godot-ci:4.3
 
     env:
-      ZIP_FILE: "operation_zero_phase4.zip"
-      OUTPUT_APK: "operation_zero_phase4.apk"
+      ZIP_FILE: "operation_zero_phase4_1_soldier.zip"
+      SOLDIER_GLB: "desert-soldier1.glb"
+      OUTPUT_APK: "operation_zero_phase4_1_soldier.apk"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip project & detect root
+      - name: Unzip project & bundle local desert-soldier1.glb
         run: |
           rm -rf game_src && mkdir -p game_src
           unzip -q "$ZIP_FILE" -d game_src
@@ -30,8 +31,14 @@ jobs:
             exit 1
           fi
           PROJ_DIR=$(dirname "$PROJ_FILE")
+          if [ ! -f "$SOLDIER_GLB" ]; then
+            echo "ERROR: $SOLDIER_GLB not found at repository root!"
+            exit 1
+          fi
+          mkdir -p "$PROJ_DIR/assets/characters/desert_soldier"
+          cp "$SOLDIER_GLB" "$PROJ_DIR/assets/characters/desert_soldier/desert-soldier1.glb"
+          ls -lh "$PROJ_DIR/assets/characters/desert_soldier/desert-soldier1.glb"
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
-          echo "Detected Godot project root: $PROJ_DIR"
 
       - name: Setup Godot templates, Java SDK, Android SDK & keystore
         run: |
@@ -69,17 +76,22 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Import assets & Export Android APK
+      - name: Import assets & Verify desert-soldier1.glb inside Godot 4.3
+        run: |
+          cd "$PROJ_DIR"
+          godot --headless --import --quit
+          godot --headless --script res://scripts/verify_desert_soldier.gd
+
+      - name: Export Android APK
         run: |
           cd "$PROJ_DIR"
           mkdir -p build
-          godot --headless --import --quit
           godot --headless --export-debug "Android" "build/$OUTPUT_APK"
           ls -lh "build/$OUTPUT_APK"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: operation-zero-phase4-apk
+          name: operation-zero-phase4-1-soldier-apk
           path: ${{ env.PROJ_DIR }}/build/${{ env.OUTPUT_APK }}
           if-no-files-found: error
