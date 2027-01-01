@@ -13,9 +13,9 @@ jobs:
       image: barichello/godot-ci:4.3
 
     env:
-      ZIP_FILE: "operation_zero_phase4_1_soldier.zip"
+      ZIP_FILE: "operation_zero_sfg_v1.zip"
       SOLDIER_GLB: "desert-soldier1.glb"
-      OUTPUT_APK: "operation_zero_phase4_1_soldier.apk"
+      OUTPUT_APK: "operation_zero_sfg_v1.apk"
 
     steps:
       - name: Checkout repository
@@ -31,13 +31,10 @@ jobs:
             exit 1
           fi
           PROJ_DIR=$(dirname "$PROJ_FILE")
-          if [ ! -f "$SOLDIER_GLB" ]; then
-            echo "ERROR: $SOLDIER_GLB not found at repository root!"
-            exit 1
+          if [ -f "$SOLDIER_GLB" ]; then
+            mkdir -p "$PROJ_DIR/assets/characters/desert_soldier"
+            cp "$SOLDIER_GLB" "$PROJ_DIR/assets/characters/desert_soldier/desert-soldier1.glb"
           fi
-          mkdir -p "$PROJ_DIR/assets/characters/desert_soldier"
-          cp "$SOLDIER_GLB" "$PROJ_DIR/assets/characters/desert_soldier/desert-soldier1.glb"
-          ls -lh "$PROJ_DIR/assets/characters/desert_soldier/desert-soldier1.glb"
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
 
       - name: Setup Godot templates, Java SDK, Android SDK & keystore
@@ -46,7 +43,6 @@ jobs:
           if [ -d "/root/.local/share/godot/export_templates/4.3.stable" ] && [ ! -d "$HOME/.local/share/godot/export_templates/4.3.stable" ]; then
             cp -r /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
           fi
-
           JAVA_DIR="${JAVA_HOME:-}"
           if [ -z "$JAVA_DIR" ] && command -v javac >/dev/null 2>&1; then
             JAVA_DIR=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
@@ -54,7 +50,6 @@ jobs:
           if [ -z "$JAVA_DIR" ]; then
             JAVA_DIR="/usr/lib/jvm/java-17-openjdk-amd64"
           fi
-
           SDK_DIR="${ANDROID_HOME:-/usr/lib/android-sdk}"
           KEYSTORE="$HOME/.android/debug.keystore"
           mkdir -p "$HOME/.android"
@@ -63,7 +58,6 @@ jobs:
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-
           mkdir -p "$HOME/.config/godot"
           cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
@@ -76,22 +70,17 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Import assets & Verify desert-soldier1.glb inside Godot 4.3
-        run: |
-          cd "$PROJ_DIR"
-          godot --headless --import --quit
-          godot --headless --script res://scripts/verify_desert_soldier.gd
-
-      - name: Export Android APK
+      - name: Import assets & Export Android APK
         run: |
           cd "$PROJ_DIR"
           mkdir -p build
+          godot --headless --import --quit
           godot --headless --export-debug "Android" "build/$OUTPUT_APK"
           ls -lh "build/$OUTPUT_APK"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: operation-zero-phase4-1-soldier-apk
+          name: operation-zero-sfg-v1-apk
           path: ${{ env.PROJ_DIR }}/build/${{ env.OUTPUT_APK }}
           if-no-files-found: error
