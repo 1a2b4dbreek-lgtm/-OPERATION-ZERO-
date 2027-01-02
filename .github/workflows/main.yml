@@ -12,53 +12,46 @@ jobs:
     container:
       image: barichello/godot-ci:4.3
 
-    env:
-      ZIP_FILE: "operation_zero_sfg_v1.zip"
-      SOLDIER_GLB: "desert-soldier1.glb"
-      OUTPUT_APK: "operation_zero_sfg_v1.apk"
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip project & bundle local desert-soldier1.glb
+      - name: Find and unzip the newest project
         run: |
-          rm -rf game_src && mkdir -p game_src
-          unzip -q "$ZIP_FILE" -d game_src
-          PROJ_FILE=$(find game_src -maxdepth 3 -name "project.godot" | head -n 1)
-          if [ -z "$PROJ_FILE" ]; then
-            echo "ERROR: project.godot not found inside $ZIP_FILE"
+          ls -la
+          ZIP=""
+          for z in ./*.zip; do
+            if unzip -l "$z" 2>/dev/null | grep -q "scripts/match.gd"; then ZIP="$z"; break; fi
+          done
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: upload the newest war game zip (v1.1) to the repository root"
             exit 1
           fi
-          PROJ_DIR=$(dirname "$PROJ_FILE")
-          if [ -f "$SOLDIER_GLB" ]; then
-            mkdir -p "$PROJ_DIR/assets/characters/desert_soldier"
-            cp "$SOLDIER_GLB" "$PROJ_DIR/assets/characters/desert_soldier/desert-soldier1.glb"
+          echo "Using $ZIP"
+          rm -rf game_src && mkdir -p game_src
+          unzip -q "$ZIP" -d game_src
+          if [ -f desert-soldier1.glb ]; then
+            cp desert-soldier1.glb game_src/assets/characters/desert_soldier/desert-soldier1.glb
           fi
-          echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
 
-      - name: Setup Godot templates, Java SDK, Android SDK & keystore
+      - name: Setup templates, Android SDK and keystore
         run: |
           mkdir -p "$HOME/.local/share/godot/export_templates"
-          if [ -d "/root/.local/share/godot/export_templates/4.3.stable" ] && [ ! -d "$HOME/.local/share/godot/export_templates/4.3.stable" ]; then
+          if [ -d /root/.local/share/godot/export_templates/4.3.stable ] && [ ! -d "$HOME/.local/share/godot/export_templates/4.3.stable" ]; then
             cp -r /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
           fi
           JAVA_DIR="${JAVA_HOME:-}"
-          if [ -z "$JAVA_DIR" ] && command -v javac >/dev/null 2>&1; then
-            JAVA_DIR=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
-          fi
           if [ -z "$JAVA_DIR" ]; then
-            JAVA_DIR="/usr/lib/jvm/java-17-openjdk-amd64"
+            JAVA_DIR=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
           fi
           SDK_DIR="${ANDROID_HOME:-/usr/lib/android-sdk}"
           KEYSTORE="$HOME/.android/debug.keystore"
-          mkdir -p "$HOME/.android"
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
           if [ ! -f "$KEYSTORE" ]; then
-            keytool -genkey -v -keystore "$KEYSTORE" -storepass android -alias androiddebugkey \
+            keytool -genkey -keystore "$KEYSTORE" -storepass android -alias androiddebugkey \
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          mkdir -p "$HOME/.config/godot"
           cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -70,17 +63,22 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Import assets & Export Android APK
+      - name: Import assets
         run: |
-          cd "$PROJ_DIR"
+          cd game_src
+          godot --headless --import --quit || true
+          godot --headless --script res://scripts/verify_desert_soldier.gd
+
+      - name: Export Android APK
+        run: |
+          cd game_src
           mkdir -p build
-          godot --headless --import --quit
-          godot --headless --export-debug "Android" "build/$OUTPUT_APK"
-          ls -lh "build/$OUTPUT_APK"
+          godot --headless --export-debug "Android" build/operation_zero.apk
+          ls -lh build/operation_zero.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: operation-zero-sfg-v1-apk
-          path: ${{ env.PROJ_DIR }}/build/${{ env.OUTPUT_APK }}
+          name: operation-zero-apk
+          path: game_src/build/operation_zero.apk
           if-no-files-found: error
