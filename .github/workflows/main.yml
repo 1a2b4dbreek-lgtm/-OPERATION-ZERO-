@@ -1,84 +1,67 @@
 name: Build OPERATION ZERO APK
-
 on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
-
 jobs:
   build-android:
-    name: Build Android APK
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:4.3
-
+    env:
+      ZIP_FILE: operation_zero_phase5.zip
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Find and unzip the newest project
+      - uses: actions/checkout@v4
+      - name: Unzip and verify project
         run: |
-          ls -la
-          ZIP=""
-          for z in ./*.zip; do
-            if unzip -l "$z" 2>/dev/null | grep -q "scripts/match.gd"; then ZIP="$z"; break; fi
+          [ -f "$ZIP_FILE" ] || { echo "ERROR: $ZIP_FILE is not in the repository root"; ls -la; exit 1; }
+          rm -rf game && unzip -q "$ZIP_FILE" -d game
+          for f in project.godot export_presets.cfg ci/debug.keystore ai/tactical_enemy.gd \
+            assets/characters/sf/commando.glb assets/characters/sf/mercenary.glb assets/characters/sf/army-soldier.glb \
+            weapons/weapon_viewmodel.tscn environment/desert_warzone_map.tscn; do
+            [ -f "game/$f" ] || { echo "ERROR: missing $f"; exit 1; }
           done
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: upload the newest war game zip (v1.1) to the repository root"
-            exit 1
-          fi
-          echo "Using $ZIP"
-          rm -rf game_src && mkdir -p game_src
-          unzip -q "$ZIP" -d game_src
-          if [ -f desert-soldier1.glb ]; then
-            cp desert-soldier1.glb game_src/assets/characters/desert_soldier/desert-soldier1.glb
-          fi
-
-      - name: Setup templates, Android SDK and keystore
+          grep -q 'com.abualizz.operationzero' game/export_presets.cfg
+      - name: Android setup
         run: |
-          mkdir -p "$HOME/.local/share/godot/export_templates"
-          if [ -d /root/.local/share/godot/export_templates/4.3.stable ] && [ ! -d "$HOME/.local/share/godot/export_templates/4.3.stable" ]; then
-            cp -r /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
-          fi
-          JAVA_DIR="${JAVA_HOME:-}"
-          if [ -z "$JAVA_DIR" ]; then
-            JAVA_DIR=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
-          fi
-          SDK_DIR="${ANDROID_HOME:-/usr/lib/android-sdk}"
-          KEYSTORE="$HOME/.android/debug.keystore"
-          mkdir -p "$HOME/.android" "$HOME/.config/godot"
-          if [ ! -f "$KEYSTORE" ]; then
-            keytool -genkey -keystore "$KEYSTORE" -storepass android -alias androiddebugkey \
-              -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot" "$HOME/.android"
+          cp -rn /root/.local/share/godot/export_templates/* "$HOME/.local/share/godot/export_templates/" || true
+          cp game/ci/debug.keystore "$HOME/.android/debug.keystore"
+          JAVA_DIR="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}"
           cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
           export/android/java_sdk_path = "$JAVA_DIR"
-          export/android/android_sdk_path = "$SDK_DIR"
-          export/android/debug_keystore = "$KEYSTORE"
+          export/android/android_sdk_path = "${ANDROID_HOME:-/usr/lib/android-sdk}"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
-
       - name: Import assets
         run: |
-          cd game_src
-          godot --headless --import --quit || true
-          godot --headless --script res://scripts/verify_desert_soldier.gd
-
-      - name: Export Android APK
+          cd game
+          godot --headless --import > ../import.log 2>&1 || { cat ../import.log; exit 1; }
+          ! grep -E "Error importing|Failed to import" ../import.log
+      - name: Smoke test levels
         run: |
-          cd game_src
-          mkdir -p build
+          cd game
+          for s in desert_warzone urban_city test_range; do
+            timeout 180 godot --headless "res://scenes/$s.tscn" --quit-after 900 > "../$s.log" 2>&1 || { cat "../$s.log"; exit 1; }
+            if grep -E -A3 "SCRIPT ERROR|Parse Error" "../$s.log"; then exit 1; fi
+          done
+      - name: Export APK
+        run: |
+          cd game && mkdir -p build
           godot --headless --export-debug "Android" build/operation_zero.apk
-          ls -lh build/operation_zero.apk
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+          [ -s build/operation_zero.apk ]
+      - uses: actions/upload-artifact@v4
         with:
           name: operation-zero-apk
-          path: game_src/build/operation_zero.apk
+          path: game/build/operation_zero.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs
+          path: "*.log"
